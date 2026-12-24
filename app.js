@@ -858,8 +858,14 @@ function openPaymentModal() {
     </form>
   `;
 
-  document.getElementById('payment-form').addEventListener('submit', (e) => {
+  document.getElementById('payment-form').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const submitBtn = document.getElementById('confirm-pay-btn');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'A enviar encomenda...';
+    }
+
     const customerName = document.getElementById('pay-name').value.trim();
     const customerEmail = document.getElementById('pay-email').value.trim().toLowerCase();
     const customerPhone = document.getElementById('pay-phone').value.trim();
@@ -883,7 +889,8 @@ function openPaymentModal() {
     };
     orders.push(newOrder);
     saveJSON(ORDERS_KEY, orders);
-    sendOrderNotifications(newOrder);
+
+    await sendOrderNotifications(newOrder);
 
     const waUrl = buildWhatsAppOrderUrl({
       orderCode,
@@ -895,7 +902,7 @@ function openPaymentModal() {
       total
     });
 
-    checkoutSummaryText.textContent = `Obrigado, ${customerName}! Envie o resumo pelo WhatsApp para concluir o pagamento por MB WAY.`;
+    checkoutSummaryText.textContent = `Obrigado, ${customerName}! A sua encomenda foi enviada para o responsável.`;
     if (checkoutOrderDetails) {
       checkoutOrderDetails.innerHTML = `
         <div><strong>Pedido:</strong> ${orderCode}</div>
@@ -909,8 +916,6 @@ function openPaymentModal() {
         </div>
       `;
     }
-
-    window.open(waUrl, '_blank', 'noopener,noreferrer');
 
     cart = {};
     saveCart();
