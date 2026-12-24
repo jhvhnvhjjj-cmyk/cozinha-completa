@@ -4,15 +4,84 @@
    ========================================================================== */
 
 /* ==========================================================================
-   Configuração de Integrações (Stripe + WhatsApp)
+   Configuração de Integrações (E-mail + Telegram + WhatsApp)
    Substitua os valores abaixo pelos seus dados reais:
    - whatsappNumber: número com código do país, só dígitos (ex: 351912345678)
-   - stripePaymentLink: link criado no Stripe Dashboard (ex: https://buy.stripe.com/...)
+   - emailEndpoint: endpoint FormSubmit (ex: https://formsubmit.co/ajax/teu@email.com)
+                    ou Formspree (ex: https://formspree.io/f/xxxxxxx)
+   - telegramBotToken: token criado no @BotFather
+   - telegramChatId: teu Chat ID no Telegram (obtido no @userinfobot)
    ========================================================================== */
 const INTEGRATION_CONFIG = {
   whatsappNumber: '35193990373',
-  stripePaymentLink: ''
+  emailEndpoint: '',
+  telegramBotToken: '',
+  telegramChatId: ''
 };
+
+function formatOrderPlainText(order) {
+  const itemLines = order.items.map(
+    (en) => `• ${en.qty}x ${en.name} (${formatCurrency(en.price * en.qty)})`
+  );
+  return [
+    `Novo pedido — Cozinha Completa`,
+    `Pedido: ${order.code}`,
+    `Cliente: ${order.name}`,
+    `E-mail: ${order.email}`,
+    `Telefone: ${order.phone}`,
+    `MB WAY: ${order.mbwayPhone}`,
+    `Morada: ${order.address}`,
+    `Data: ${order.date}`,
+    '',
+    'Itens:',
+    ...itemLines,
+    '',
+    `Total: ${formatCurrency(order.total)}`
+  ].join('\n');
+}
+
+async function sendOrderNotifications(order) {
+  const plainText = formatOrderPlainText(order);
+  const results = [];
+
+  if (INTEGRATION_CONFIG.emailEndpoint && INTEGRATION_CONFIG.emailEndpoint.startsWith('http')) {
+    results.push(
+      fetch(INTEGRATION_CONFIG.emailEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          _subject: `Novo pedido ${order.code} — Cozinha Completa (${formatCurrency(order.total)})`,
+          pedido: order.code,
+          cliente: order.name,
+          email_cliente: order.email,
+          telefone: order.phone,
+          mbway: order.mbwayPhone,
+          morada: order.address,
+          total: formatCurrency(order.total),
+          resumo: plainText
+        })
+      }).catch((err) => console.warn('Email notification failed:', err))
+    );
+  }
+
+  if (INTEGRATION_CONFIG.telegramBotToken && INTEGRATION_CONFIG.telegramChatId) {
+    const tgUrl = `https://api.telegram.org/bot${INTEGRATION_CONFIG.telegramBotToken}/sendMessage`;
+    results.push(
+      fetch(tgUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: INTEGRATION_CONFIG.telegramChatId,
+          text: plainText
+        })
+      }).catch((err) => console.warn('Telegram notification failed:', err))
+    );
+  }
+
+  if (results.length > 0) {
+    await Promise.allSettled(results);
+  }
+}
 
 function buildWhatsAppOrderUrl({ orderCode, customerName, customerPhone, customerAddress, method, entries, total }) {
   const lines = [
@@ -800,7 +869,7 @@ function openPaymentModal() {
     const dateStr = new Date().toLocaleDateString('pt-PT');
 
     const orders = loadJSON(ORDERS_KEY, []);
-    orders.push({
+    const newOrder = {
       code: orderCode,
       email: customerEmail,
       name: customerName,
@@ -811,8 +880,10 @@ function openPaymentModal() {
       total,
       date: dateStr,
       items: entries.map((en) => ({ name: en.product.name, qty: en.qty, price: en.product.price }))
-    });
+    };
+    orders.push(newOrder);
     saveJSON(ORDERS_KEY, orders);
+    sendOrderNotifications(newOrder);
 
     const waUrl = buildWhatsAppOrderUrl({
       orderCode,
