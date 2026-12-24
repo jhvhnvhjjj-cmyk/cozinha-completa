@@ -434,28 +434,431 @@ function closeAllOverlays() {
   cartDrawer.setAttribute('aria-hidden', 'true');
   productModal.classList.remove('open');
   checkoutModal.classList.remove('open');
+  if (accountModal) accountModal.classList.remove('open');
+  if (paymentModal) paymentModal.classList.remove('open');
   backdrop.classList.remove('open');
 }
+
+/* ==========================================================================
+   Account / Registration System (localStorage demo)
+   ========================================================================== */
+const USERS_KEY = 'cozinha_completa_users_v1';
+const SESSION_KEY = 'cozinha_completa_session_v1';
+const ORDERS_KEY = 'cozinha_completa_orders_v1';
+
+const accountBtn = document.getElementById('open-account-btn');
+const accountLabel = document.getElementById('account-label');
+const accountModal = document.getElementById('account-modal');
+const accountModalContent = document.getElementById('account-modal-content');
+const closeAccountModalBtn = document.getElementById('close-account-modal');
+
+const paymentModal = document.getElementById('payment-modal');
+const paymentModalContent = document.getElementById('payment-modal-content');
+const closePaymentModalBtn = document.getElementById('close-payment-modal');
+const checkoutOrderDetails = document.getElementById('checkout-order-details');
+
+function loadJSON(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveJSON(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function getCurrentUser() {
+  const email = loadJSON(SESSION_KEY, null);
+  if (!email) return null;
+  const users = loadJSON(USERS_KEY, []);
+  return users.find((u) => u.email === email) || null;
+}
+
+function updateAccountUI() {
+  const user = getCurrentUser();
+  if (user) {
+    const firstName = user.name.trim().split(/\s+/)[0];
+    accountLabel.textContent = firstName;
+    accountBtn.setAttribute('aria-label', `Conta de ${user.name}`);
+  } else {
+    accountLabel.textContent = 'Entrar';
+    accountBtn.setAttribute('aria-label', 'Entrar ou cadastrar');
+  }
+}
+
+function openAccountModal(defaultTab = 'login') {
+  closeAllOverlays();
+  const user = getCurrentUser();
+  if (user) {
+    renderProfileView(user);
+  } else {
+    renderAuthView(defaultTab);
+  }
+  accountModal.classList.add('open');
+  backdrop.classList.add('open');
+}
+
+function renderAuthView(activeTab = 'login') {
+  accountModalContent.innerHTML = `
+    <div class="modal-header-simple">
+      <h2 id="account-modal-title">${activeTab === 'register' ? 'Criar conta' : 'Entrar na sua conta'}</h2>
+      <p>${activeTab === 'register' ? 'Cadastre-se para agilizar suas compras e acompanhar pedidos.' : 'Acesse seu cadastro para ver seus pedidos e dados salvos.'}</p>
+    </div>
+
+    <div class="auth-tabs" role="tablist">
+      <button type="button" class="auth-tab ${activeTab === 'login' ? 'active' : ''}" data-auth-tab="login">Entrar</button>
+      <button type="button" class="auth-tab ${activeTab === 'register' ? 'active' : ''}" data-auth-tab="register">Cadastrar</button>
+    </div>
+
+    <div class="form-error" id="auth-error"></div>
+
+    ${
+      activeTab === 'login'
+        ? `
+      <form class="form-stack" id="login-form">
+        <div class="field">
+          <label for="login-email">E-mail</label>
+          <input type="email" id="login-email" required placeholder="seu@email.com" autocomplete="email" />
+        </div>
+        <div class="field">
+          <label for="login-password">Palavra-passe</label>
+          <input type="password" id="login-password" required placeholder="••••••••" autocomplete="current-password" />
+        </div>
+        <button type="submit" class="btn-primary btn-block">Entrar</button>
+        <p class="demo-note">Demonstração: os dados ficam salvos localmente no seu navegador.</p>
+      </form>
+    `
+        : `
+      <form class="form-stack" id="register-form">
+        <div class="field">
+          <label for="reg-name">Nome completo</label>
+          <input type="text" id="reg-name" required placeholder="Ex: Maria Silva" autocomplete="name" />
+        </div>
+        <div class="field">
+          <label for="reg-email">E-mail</label>
+          <input type="email" id="reg-email" required placeholder="maria@email.com" autocomplete="email" />
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="reg-phone">Telefone / WhatsApp</label>
+            <input type="tel" id="reg-phone" required placeholder="+351 912 345 678" autocomplete="tel" />
+          </div>
+          <div class="field">
+            <label for="reg-password">Palavra-passe</label>
+            <input type="password" id="reg-password" required minlength="4" placeholder="Mín. 4 caracteres" autocomplete="new-password" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="reg-address">Morada / Endereço de entrega</label>
+          <input type="text" id="reg-address" placeholder="Rua, número, cidade" autocomplete="street-address" />
+        </div>
+        <button type="submit" class="btn-primary btn-block">Criar cadastro</button>
+        <p class="demo-note">Demonstração: o cadastro é guardado localmente neste dispositivo.</p>
+      </form>
+    `
+    }
+  `;
+
+  accountModalContent.querySelectorAll('[data-auth-tab]').forEach((tab) => {
+    tab.addEventListener('click', () => renderAuthView(tab.dataset.authTab));
+  });
+
+  const errorEl = document.getElementById('auth-error');
+  const showError = (msg) => {
+    errorEl.textContent = msg;
+    errorEl.classList.add('visible');
+  };
+
+  const loginForm = document.getElementById('login-form');
+  if (loginForm) {
+    loginForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim().toLowerCase();
+      const password = document.getElementById('login-password').value;
+      const users = loadJSON(USERS_KEY, []);
+      const found = users.find((u) => u.email === email && u.password === password);
+      if (!found) {
+        showError('E-mail ou palavra-passe incorretos. Se ainda não tem conta, clique em "Cadastrar".');
+        return;
+      }
+      saveJSON(SESSION_KEY, found.email);
+      updateAccountUI();
+      showToast(`Bem-vindo(a), ${found.name.split(' ')[0]}!`);
+      renderProfileView(found);
+    });
+  }
+
+  const registerForm = document.getElementById('register-form');
+  if (registerForm) {
+    registerForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = document.getElementById('reg-name').value.trim();
+      const email = document.getElementById('reg-email').value.trim().toLowerCase();
+      const phone = document.getElementById('reg-phone').value.trim();
+      const password = document.getElementById('reg-password').value;
+      const address = document.getElementById('reg-address').value.trim();
+
+      const users = loadJSON(USERS_KEY, []);
+      if (users.some((u) => u.email === email)) {
+        showError('Já existe uma conta cadastrada com este e-mail.');
+        return;
+      }
+
+      const newUser = { name, email, phone, password, address, createdAt: new Date().toISOString() };
+      users.push(newUser);
+      saveJSON(USERS_KEY, users);
+      saveJSON(SESSION_KEY, newUser.email);
+      updateAccountUI();
+      showToast('Cadastro criado com sucesso!');
+      renderProfileView(newUser);
+    });
+  }
+}
+
+function renderProfileView(user) {
+  const allOrders = loadJSON(ORDERS_KEY, []);
+  const myOrders = allOrders.filter((o) => o.email === user.email).reverse();
+  const initial = (user.name || 'U').trim().charAt(0).toUpperCase();
+
+  accountModalContent.innerHTML = `
+    <div class="modal-header-simple">
+      <h2 id="account-modal-title">A minha conta</h2>
+      <p>Gerencie os seus dados e acompanhe os seus pedidos.</p>
+    </div>
+
+    <div class="profile-banner">
+      <div class="profile-avatar">${initial}</div>
+      <div class="profile-meta">
+        <strong>${user.name}</strong>
+        <span>${user.email}</span>
+        ${user.phone ? `<span>${user.phone}</span>` : ''}
+      </div>
+    </div>
+
+    ${user.address ? `<p class="demo-note"><strong>Morada salva:</strong> ${user.address}</p>` : ''}
+
+    <div class="orders-section">
+      <h3>Histórico de pedidos (${myOrders.length})</h3>
+      ${
+        myOrders.length === 0
+          ? '<p class="demo-note">Ainda não realizou nenhum pedido com esta conta.</p>'
+          : `<div class="orders-list">
+              ${myOrders
+                .map(
+                  (o) => `
+                <div class="order-history-item">
+                  <div>
+                    <strong>${o.code}</strong> · ${o.method}<br/>
+                    <span>${o.date}</span>
+                  </div>
+                  <strong>${formatCurrency(o.total)}</strong>
+                </div>
+              `
+                )
+                .join('')}
+            </div>`
+      }
+    </div>
+
+    <div style="margin-top: 18px; display: flex; gap: 10px; justify-content: flex-end;">
+      <button type="button" class="btn-outline" id="logout-btn">Sair da conta</button>
+    </div>
+  `;
+
+  document.getElementById('logout-btn').addEventListener('click', () => {
+    saveJSON(SESSION_KEY, null);
+    updateAccountUI();
+    showToast('Sessão terminada.');
+    renderAuthView('login');
+  });
+}
+
+/* ==========================================================================
+   Checkout & Payment System (Cartão, MB WAY, PIX — simulated)
+   ========================================================================== */
+let selectedPaymentMethod = 'Cartão';
 
 function handleCheckout() {
   const entries = getCartEntries();
   if (entries.length === 0) return;
+  openPaymentModal();
+}
+
+function openPaymentModal() {
+  const entries = getCartEntries();
+  if (entries.length === 0) return;
 
   const subtotal = entries.reduce((sum, e) => sum + e.product.price * e.qty, 0);
-  const total = subtotal >= FREE_SHIPPING_THRESHOLD ? subtotal : subtotal + SHIPPING_FEE;
-  const orderCode = 'CC-' + Math.floor(10000 + Math.random() * 90000);
-
-  checkoutSummaryText.textContent = `Pedido ${orderCode} no valor de ${formatCurrency(total)} registrado (simulação). Estamos separando seus itens com capricho.`;
-
-  cart = {};
-  saveCart();
-  updateCartBadge(false);
-  renderCartDrawer();
+  const freeShipping = subtotal >= FREE_SHIPPING_THRESHOLD;
+  const shipping = freeShipping ? 0 : SHIPPING_FEE;
+  const total = subtotal + shipping;
+  const user = getCurrentUser();
 
   cartDrawer.classList.remove('open');
   cartDrawer.setAttribute('aria-hidden', 'true');
-  checkoutModal.classList.add('open');
+
+  paymentModalContent.innerHTML = `
+    <div class="modal-header-simple">
+      <h2 id="payment-modal-title">Finalizar e pagar</h2>
+      <p>Escolha a forma de pagamento e confirme os dados de entrega.</p>
+    </div>
+
+    <div class="checkout-mini-summary">
+      <div class="summary-row">
+        <span>Itens (${entries.reduce((s, e) => s + e.qty, 0)})</span>
+        <span>${formatCurrency(subtotal)}</span>
+      </div>
+      <div class="summary-row">
+        <span>Entrega</span>
+        <span>${freeShipping ? 'Grátis' : formatCurrency(shipping)}</span>
+      </div>
+      <div class="summary-row total">
+        <span>Total a pagar</span>
+        <span>${formatCurrency(total)}</span>
+      </div>
+    </div>
+
+    <form class="form-stack" id="payment-form">
+      <div class="field">
+        <label for="pay-name">Nome completo</label>
+        <input type="text" id="pay-name" required value="${user ? user.name : ''}" placeholder="Seu nome" />
+      </div>
+
+      <div class="form-row-2">
+        <div class="field">
+          <label for="pay-email">E-mail</label>
+          <input type="email" id="pay-email" required value="${user ? user.email : ''}" placeholder="seu@email.com" />
+        </div>
+        <div class="field">
+          <label for="pay-phone">Telefone</label>
+          <input type="tel" id="pay-phone" required value="${user ? user.phone || '' : ''}" placeholder="+351 912 345 678" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="pay-address">Morada de entrega</label>
+        <input type="text" id="pay-address" required value="${user ? user.address || '' : ''}" placeholder="Rua, número, andar, cidade" />
+      </div>
+
+      <div class="field">
+        <label>Forma de pagamento</label>
+        <div class="payment-methods" role="group" aria-label="Forma de pagamento">
+          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'Cartão' ? 'active' : ''}" data-method="Cartão">Cartão</button>
+          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'MB WAY' ? 'active' : ''}" data-method="MB WAY">MB WAY</button>
+          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'PIX' ? 'active' : ''}" data-method="PIX">PIX</button>
+        </div>
+      </div>
+
+      <div id="payment-method-fields"></div>
+
+      <p class="demo-note">Pagamento em modo de demonstração: nenhuma cobrança real é efetuada.</p>
+
+      <button type="submit" class="btn-primary btn-block" id="confirm-pay-btn">Pagar ${formatCurrency(total)}</button>
+    </form>
+  `;
+
+  renderPaymentMethodFields();
+
+  paymentModalContent.querySelectorAll('[data-method]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedPaymentMethod = btn.dataset.method;
+      paymentModalContent.querySelectorAll('[data-method]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.method === selectedPaymentMethod);
+      });
+      renderPaymentMethodFields();
+    });
+  });
+
+  document.getElementById('payment-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const customerName = document.getElementById('pay-name').value.trim();
+    const customerEmail = document.getElementById('pay-email').value.trim().toLowerCase();
+    const customerAddress = document.getElementById('pay-address').value.trim();
+    const orderCode = 'CC-' + Math.floor(10000 + Math.random() * 90000);
+    const dateStr = new Date().toLocaleDateString('pt-PT');
+
+    const orders = loadJSON(ORDERS_KEY, []);
+    orders.push({
+      code: orderCode,
+      email: customerEmail,
+      name: customerName,
+      address: customerAddress,
+      method: selectedPaymentMethod,
+      total,
+      date: dateStr,
+      items: entries.map((en) => ({ name: en.product.name, qty: en.qty, price: en.product.price }))
+    });
+    saveJSON(ORDERS_KEY, orders);
+
+    checkoutSummaryText.textContent = `Obrigado, ${customerName}! O seu pedido foi registado e está a ser preparado com capricho.`;
+    if (checkoutOrderDetails) {
+      checkoutOrderDetails.innerHTML = `
+        <div><strong>Pedido:</strong> ${orderCode}</div>
+        <div><strong>Pagamento:</strong> ${selectedPaymentMethod} (simulação)</div>
+        <div><strong>Entrega em:</strong> ${customerAddress}</div>
+        <div><strong>Total pago:</strong> ${formatCurrency(total)}</div>
+      `;
+    }
+
+    cart = {};
+    saveCart();
+    updateCartBadge(false);
+    renderCartDrawer();
+
+    paymentModal.classList.remove('open');
+    checkoutModal.classList.add('open');
+    backdrop.classList.add('open');
+  });
+
+  paymentModal.classList.add('open');
   backdrop.classList.add('open');
+}
+
+function renderPaymentMethodFields() {
+  const container = document.getElementById('payment-method-fields');
+  if (!container) return;
+
+  if (selectedPaymentMethod === 'Cartão') {
+    container.innerHTML = `
+      <div class="form-stack">
+        <div class="field">
+          <label for="card-number">Número do cartão (fictício)</label>
+          <input type="text" id="card-number" inputmode="numeric" maxlength="19" placeholder="0000 0000 0000 0000" required />
+        </div>
+        <div class="form-row-2">
+          <div class="field">
+            <label for="card-expiry">Validade</label>
+            <input type="text" id="card-expiry" maxlength="5" placeholder="MM/AA" required />
+          </div>
+          <div class="field">
+            <label for="card-cvv">CVV</label>
+            <input type="text" id="card-cvv" inputmode="numeric" maxlength="4" placeholder="123" required />
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (selectedPaymentMethod === 'MB WAY') {
+    container.innerHTML = `
+      <div class="field">
+        <label for="mbway-phone">Telemóvel MB WAY</label>
+        <input type="tel" id="mbway-phone" placeholder="+351 912 345 678" required />
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
+      <div class="demo-note">
+        <strong>Chave PIX de demonstração:</strong> ola@cozinhacompleta.com<br/>
+        Ao clicar em pagar, o pedido será confirmado automaticamente como simulação.
+      </div>
+    `;
+  }
 }
 
 function showToast(message) {
@@ -538,6 +941,9 @@ cartBtn.addEventListener('click', openCartDrawer);
 closeCartBtn.addEventListener('click', closeAllOverlays);
 closeProductModalBtn.addEventListener('click', closeAllOverlays);
 closeCheckoutModalBtn.addEventListener('click', closeAllOverlays);
+if (accountBtn) accountBtn.addEventListener('click', () => openAccountModal('login'));
+if (closeAccountModalBtn) closeAccountModalBtn.addEventListener('click', closeAllOverlays);
+if (closePaymentModalBtn) closePaymentModalBtn.addEventListener('click', closeAllOverlays);
 backdrop.addEventListener('click', closeAllOverlays);
 
 document.addEventListener('keydown', (e) => {
@@ -546,4 +952,5 @@ document.addEventListener('keydown', (e) => {
 
 // Init
 updateCartBadge(false);
+updateAccountUI();
 renderCatalog();
