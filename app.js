@@ -712,7 +712,7 @@ function renderProfileView(user) {
 /* ==========================================================================
    Checkout & Payment System (Cartão, MB WAY, PIX — simulated)
    ========================================================================== */
-let selectedPaymentMethod = 'Stripe';
+let selectedPaymentMethod = 'MB WAY';
 
 function handleCheckout() {
   const entries = getCartEntries();
@@ -735,8 +735,8 @@ function openPaymentModal() {
 
   paymentModalContent.innerHTML = `
     <div class="modal-header-simple">
-      <h2 id="payment-modal-title">Finalizar e pagar</h2>
-      <p>Escolha a forma de pagamento e confirme os dados de entrega.</p>
+      <h2 id="payment-modal-title">Finalizar pedido — MB WAY</h2>
+      <p>Preencha os seus dados e o número MB WAY para confirmar a encomenda.</p>
     </div>
 
     <div class="checkout-mini-summary">
@@ -777,37 +777,24 @@ function openPaymentModal() {
       </div>
 
       <div class="field">
-        <label>Forma de pagamento</label>
-        <div class="payment-methods" role="group" aria-label="Forma de pagamento">
-          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'Stripe' ? 'active' : ''}" data-method="Stripe">Stripe</button>
-          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'WhatsApp' ? 'active' : ''}" data-method="WhatsApp">WhatsApp</button>
-          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'MB WAY' ? 'active' : ''}" data-method="MB WAY">MB WAY</button>
-        </div>
+        <label for="mbway-phone">Telemóvel MB WAY (para pagamento)</label>
+        <input type="tel" id="mbway-phone" required value="${user ? user.phone || '' : ''}" placeholder="+351 912 345 678" />
       </div>
 
-      <div id="payment-method-fields"></div>
+      <div class="demo-note">
+        <strong>Como funciona o pagamento por MB WAY:</strong> ao confirmar, o resumo da encomenda abre no WhatsApp para o responsável. Em seguida, receberá o pedido de pagamento no seu telemóvel MB WAY.
+      </div>
 
-      <button type="submit" class="btn-primary btn-block" id="confirm-pay-btn">Confirmar pedido (${formatCurrency(total)})</button>
+      <button type="submit" class="btn-primary btn-block" id="confirm-pay-btn">Confirmar encomenda MB WAY (${formatCurrency(total)})</button>
     </form>
   `;
-
-  renderPaymentMethodFields();
-
-  paymentModalContent.querySelectorAll('[data-method]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectedPaymentMethod = btn.dataset.method;
-      paymentModalContent.querySelectorAll('[data-method]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.method === selectedPaymentMethod);
-      });
-      renderPaymentMethodFields();
-    });
-  });
 
   document.getElementById('payment-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const customerName = document.getElementById('pay-name').value.trim();
     const customerEmail = document.getElementById('pay-email').value.trim().toLowerCase();
     const customerPhone = document.getElementById('pay-phone').value.trim();
+    const mbwayPhone = document.getElementById('mbway-phone').value.trim();
     const customerAddress = document.getElementById('pay-address').value.trim();
     const orderCode = 'CC-' + Math.floor(10000 + Math.random() * 90000);
     const dateStr = new Date().toLocaleDateString('pt-PT');
@@ -818,8 +805,9 @@ function openPaymentModal() {
       email: customerEmail,
       name: customerName,
       phone: customerPhone,
+      mbwayPhone,
       address: customerAddress,
-      method: selectedPaymentMethod,
+      method: `MB WAY (${mbwayPhone})`,
       total,
       date: dateStr,
       items: entries.map((en) => ({ name: en.product.name, qty: en.qty, price: en.product.price }))
@@ -831,36 +819,27 @@ function openPaymentModal() {
       customerName,
       customerPhone,
       customerAddress,
-      method: selectedPaymentMethod,
+      method: `MB WAY (telemóvel: ${mbwayPhone})`,
       entries,
       total
     });
 
-    const hasStripeLink = Boolean(INTEGRATION_CONFIG.stripePaymentLink && INTEGRATION_CONFIG.stripePaymentLink.startsWith('http'));
-
-    checkoutSummaryText.textContent = `Obrigado, ${customerName}! O seu pedido foi registado com sucesso.`;
+    checkoutSummaryText.textContent = `Obrigado, ${customerName}! Envie o resumo pelo WhatsApp para concluir o pagamento por MB WAY.`;
     if (checkoutOrderDetails) {
       checkoutOrderDetails.innerHTML = `
         <div><strong>Pedido:</strong> ${orderCode}</div>
-        <div><strong>Pagamento:</strong> ${selectedPaymentMethod}</div>
+        <div><strong>Pagamento:</strong> MB WAY (${mbwayPhone})</div>
         <div><strong>Entrega em:</strong> ${customerAddress}</div>
         <div><strong>Total:</strong> ${formatCurrency(total)}</div>
-        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+        <div style="margin-top: 10px;">
           <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-block" style="text-align:center;">
             Enviar pedido pelo WhatsApp
           </a>
-          ${
-            hasStripeLink && selectedPaymentMethod === 'Stripe'
-              ? `<a href="${INTEGRATION_CONFIG.stripePaymentLink}" target="_blank" rel="noopener noreferrer" class="btn-primary btn-block" style="text-align:center;">Abrir pagamento Stripe</a>`
-              : ''
-          }
         </div>
       `;
     }
 
-    if (selectedPaymentMethod === 'Stripe' && hasStripeLink) {
-      window.open(INTEGRATION_CONFIG.stripePaymentLink, '_blank', 'noopener,noreferrer');
-    }
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
 
     cart = {};
     saveCart();
@@ -877,36 +856,7 @@ function openPaymentModal() {
 }
 
 function renderPaymentMethodFields() {
-  const container = document.getElementById('payment-method-fields');
-  if (!container) return;
-
-  if (selectedPaymentMethod === 'Stripe') {
-    const hasLink = Boolean(INTEGRATION_CONFIG.stripePaymentLink && INTEGRATION_CONFIG.stripePaymentLink.startsWith('http'));
-    container.innerHTML = `
-      <div class="demo-note">
-        <strong>Pagamento seguro via Stripe</strong> (cartão, Apple Pay e Google Pay).<br/>
-        ${
-          hasLink
-            ? 'Ao confirmar, será redirecionado para a página segura de pagamento da Stripe.'
-            : 'Modo de preparação: assim que colar o seu <code>stripePaymentLink</code> em <code>app.js</code>, este botão abre o checkout real.'
-        }
-      </div>
-    `;
-  } else if (selectedPaymentMethod === 'WhatsApp') {
-    container.innerHTML = `
-      <div class="demo-note">
-        <strong>Pedido direto pelo WhatsApp:</strong> ao confirmar, geramos a mensagem com todos os itens, morada e total pronta para enviar ao vendedor.
-      </div>
-    `;
-  } else {
-    container.innerHTML = `
-      <div class="field">
-        <label for="mbway-phone">Telemóvel MB WAY</label>
-        <input type="tel" id="mbway-phone" placeholder="+351 912 345 678" required />
-      </div>
-      <p class="demo-note">Combine o envio do pedido pelo WhatsApp logo após confirmar.</p>
-    `;
-  }
+  // Exclusive MB WAY flow renders fields directly in openPaymentModal()
 }
 
 function showToast(message) {
