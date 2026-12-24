@@ -10,7 +10,7 @@
    - stripePaymentLink: link criado no Stripe Dashboard (ex: https://buy.stripe.com/...)
    ========================================================================== */
 const INTEGRATION_CONFIG = {
-  whatsappNumber: '351912345678',
+  whatsappNumber: '35193990373',
   stripePaymentLink: ''
 };
 
