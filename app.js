@@ -14,7 +14,7 @@
    ========================================================================== */
 const INTEGRATION_CONFIG = {
   whatsappNumber: '35193990373',
-  emailEndpoint: '',
+  emailEndpoint: 'https://formsubmit.co/ajax/jhvhnvhjjj@gmail.com',
   telegramBotToken: '',
   telegramChatId: ''
 };
