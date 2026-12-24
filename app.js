@@ -3,6 +3,35 @@
    Catálogo interativo, pesquisa, filtro e carrinho com localStorage
    ========================================================================== */
 
+/* ==========================================================================
+   Configuração de Integrações (Stripe + WhatsApp)
+   Substitua os valores abaixo pelos seus dados reais:
+   - whatsappNumber: número com código do país, só dígitos (ex: 351912345678)
+   - stripePaymentLink: link criado no Stripe Dashboard (ex: https://buy.stripe.com/...)
+   ========================================================================== */
+const INTEGRATION_CONFIG = {
+  whatsappNumber: '351912345678',
+  stripePaymentLink: ''
+};
+
+function buildWhatsAppOrderUrl({ orderCode, customerName, customerPhone, customerAddress, method, entries, total }) {
+  const lines = [
+    `*Novo pedido — Cozinha Completa*`,
+    `Pedido: *${orderCode}*`,
+    `Cliente: ${customerName}`,
+    customerPhone ? `Telefone: ${customerPhone}` : null,
+    `Entrega: ${customerAddress}`,
+    `Pagamento: ${method}`,
+    '',
+    '*Itens:*',
+    ...entries.map((en) => `• ${en.qty}x ${en.product.name} (${formatCurrency(en.product.price * en.qty)})`),
+    '',
+    `*Total: ${formatCurrency(total)}*`
+  ].filter(Boolean);
+  const text = encodeURIComponent(lines.join('\n'));
+  return `https://wa.me/${INTEGRATION_CONFIG.whatsappNumber}?text=${text}`;
+}
+
 const PRODUCTS = [
   {
     id: 'marmitas-vidro',
@@ -683,7 +712,7 @@ function renderProfileView(user) {
 /* ==========================================================================
    Checkout & Payment System (Cartão, MB WAY, PIX — simulated)
    ========================================================================== */
-let selectedPaymentMethod = 'Cartão';
+let selectedPaymentMethod = 'Stripe';
 
 function handleCheckout() {
   const entries = getCartEntries();
@@ -750,17 +779,15 @@ function openPaymentModal() {
       <div class="field">
         <label>Forma de pagamento</label>
         <div class="payment-methods" role="group" aria-label="Forma de pagamento">
-          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'Cartão' ? 'active' : ''}" data-method="Cartão">Cartão</button>
+          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'Stripe' ? 'active' : ''}" data-method="Stripe">Stripe</button>
+          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'WhatsApp' ? 'active' : ''}" data-method="WhatsApp">WhatsApp</button>
           <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'MB WAY' ? 'active' : ''}" data-method="MB WAY">MB WAY</button>
-          <button type="button" class="payment-method-btn ${selectedPaymentMethod === 'PIX' ? 'active' : ''}" data-method="PIX">PIX</button>
         </div>
       </div>
 
       <div id="payment-method-fields"></div>
 
-      <p class="demo-note">Pagamento em modo de demonstração: nenhuma cobrança real é efetuada.</p>
-
-      <button type="submit" class="btn-primary btn-block" id="confirm-pay-btn">Pagar ${formatCurrency(total)}</button>
+      <button type="submit" class="btn-primary btn-block" id="confirm-pay-btn">Confirmar pedido (${formatCurrency(total)})</button>
     </form>
   `;
 
@@ -780,6 +807,7 @@ function openPaymentModal() {
     e.preventDefault();
     const customerName = document.getElementById('pay-name').value.trim();
     const customerEmail = document.getElementById('pay-email').value.trim().toLowerCase();
+    const customerPhone = document.getElementById('pay-phone').value.trim();
     const customerAddress = document.getElementById('pay-address').value.trim();
     const orderCode = 'CC-' + Math.floor(10000 + Math.random() * 90000);
     const dateStr = new Date().toLocaleDateString('pt-PT');
@@ -789,6 +817,7 @@ function openPaymentModal() {
       code: orderCode,
       email: customerEmail,
       name: customerName,
+      phone: customerPhone,
       address: customerAddress,
       method: selectedPaymentMethod,
       total,
@@ -797,14 +826,40 @@ function openPaymentModal() {
     });
     saveJSON(ORDERS_KEY, orders);
 
-    checkoutSummaryText.textContent = `Obrigado, ${customerName}! O seu pedido foi registado e está a ser preparado com capricho.`;
+    const waUrl = buildWhatsAppOrderUrl({
+      orderCode,
+      customerName,
+      customerPhone,
+      customerAddress,
+      method: selectedPaymentMethod,
+      entries,
+      total
+    });
+
+    const hasStripeLink = Boolean(INTEGRATION_CONFIG.stripePaymentLink && INTEGRATION_CONFIG.stripePaymentLink.startsWith('http'));
+
+    checkoutSummaryText.textContent = `Obrigado, ${customerName}! O seu pedido foi registado com sucesso.`;
     if (checkoutOrderDetails) {
       checkoutOrderDetails.innerHTML = `
         <div><strong>Pedido:</strong> ${orderCode}</div>
-        <div><strong>Pagamento:</strong> ${selectedPaymentMethod} (simulação)</div>
+        <div><strong>Pagamento:</strong> ${selectedPaymentMethod}</div>
         <div><strong>Entrega em:</strong> ${customerAddress}</div>
-        <div><strong>Total pago:</strong> ${formatCurrency(total)}</div>
+        <div><strong>Total:</strong> ${formatCurrency(total)}</div>
+        <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 8px;">
+          <a href="${waUrl}" target="_blank" rel="noopener noreferrer" class="btn-secondary btn-block" style="text-align:center;">
+            Enviar pedido pelo WhatsApp
+          </a>
+          ${
+            hasStripeLink && selectedPaymentMethod === 'Stripe'
+              ? `<a href="${INTEGRATION_CONFIG.stripePaymentLink}" target="_blank" rel="noopener noreferrer" class="btn-primary btn-block" style="text-align:center;">Abrir pagamento Stripe</a>`
+              : ''
+          }
+        </div>
       `;
+    }
+
+    if (selectedPaymentMethod === 'Stripe' && hasStripeLink) {
+      window.open(INTEGRATION_CONFIG.stripePaymentLink, '_blank', 'noopener,noreferrer');
     }
 
     cart = {};
@@ -825,38 +880,31 @@ function renderPaymentMethodFields() {
   const container = document.getElementById('payment-method-fields');
   if (!container) return;
 
-  if (selectedPaymentMethod === 'Cartão') {
+  if (selectedPaymentMethod === 'Stripe') {
+    const hasLink = Boolean(INTEGRATION_CONFIG.stripePaymentLink && INTEGRATION_CONFIG.stripePaymentLink.startsWith('http'));
     container.innerHTML = `
-      <div class="form-stack">
-        <div class="field">
-          <label for="card-number">Número do cartão (fictício)</label>
-          <input type="text" id="card-number" inputmode="numeric" maxlength="19" placeholder="0000 0000 0000 0000" required />
-        </div>
-        <div class="form-row-2">
-          <div class="field">
-            <label for="card-expiry">Validade</label>
-            <input type="text" id="card-expiry" maxlength="5" placeholder="MM/AA" required />
-          </div>
-          <div class="field">
-            <label for="card-cvv">CVV</label>
-            <input type="text" id="card-cvv" inputmode="numeric" maxlength="4" placeholder="123" required />
-          </div>
-        </div>
+      <div class="demo-note">
+        <strong>Pagamento seguro via Stripe</strong> (cartão, Apple Pay e Google Pay).<br/>
+        ${
+          hasLink
+            ? 'Ao confirmar, será redirecionado para a página segura de pagamento da Stripe.'
+            : 'Modo de preparação: assim que colar o seu <code>stripePaymentLink</code> em <code>app.js</code>, este botão abre o checkout real.'
+        }
       </div>
     `;
-  } else if (selectedPaymentMethod === 'MB WAY') {
+  } else if (selectedPaymentMethod === 'WhatsApp') {
+    container.innerHTML = `
+      <div class="demo-note">
+        <strong>Pedido direto pelo WhatsApp:</strong> ao confirmar, geramos a mensagem com todos os itens, morada e total pronta para enviar ao vendedor.
+      </div>
+    `;
+  } else {
     container.innerHTML = `
       <div class="field">
         <label for="mbway-phone">Telemóvel MB WAY</label>
         <input type="tel" id="mbway-phone" placeholder="+351 912 345 678" required />
       </div>
-    `;
-  } else {
-    container.innerHTML = `
-      <div class="demo-note">
-        <strong>Chave PIX de demonstração:</strong> ola@cozinhacompleta.com<br/>
-        Ao clicar em pagar, o pedido será confirmado automaticamente como simulação.
-      </div>
+      <p class="demo-note">Combine o envio do pedido pelo WhatsApp logo após confirmar.</p>
     `;
   }
 }
